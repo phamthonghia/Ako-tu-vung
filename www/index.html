@@ -117,7 +117,21 @@
     </nav>
   </div>
 <script>
-const words = [
+const STORAGE_KEY = "akotuvung_words_v1";
+      function loadSavedWords(fallback) {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          }
+        } catch (e) {}
+        return fallback;
+      }
+      function saveWords() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(words)); } catch (e) {}
+      }
+      const defaultWords = [
   { hanzi: "你好", pinyin: "nǐ hǎo", meaning_vi: "Xin chào", pos: "Động từ / Chào hỏi", example_hanzi: "你好！你身体好吗？", example_pinyin: "Nǐ hǎo! Nǐ shēntǐ hǎo ma?", example_vi: "Xin chào! Sức khỏe bạn tốt chứ?" },
   { hanzi: "谢谢", pinyin: "xièxie", meaning_vi: "Cảm ơn", pos: "Động từ", example_hanzi: "谢谢你的帮助。", example_pinyin: "Xièxie nǐ de bāngzhù.", example_vi: "Cảm ơn sự giúp đỡ của bạn." },
   { hanzi: "再见", pinyin: "zàijiàn", meaning_vi: "Tạm biệt", pos: "Động từ", example_hanzi: "老师再见，明天见！", example_pinyin: "Lǎoshī zàijiàn, míngtiān jiàn!", example_vi: "Tạm biệt thầy/cô, mai gặp lại!" },
@@ -125,7 +139,8 @@ const words = [
   { hanzi: "喝水", pinyin: "hē shuǐ", meaning_vi: "Uống nước", pos: "Cụm động từ", example_hanzi: "天气热，多喝水。", example_pinyin: "Tiānqì rè, duō hē shuǐ.", example_vi: "Trời nóng, hãy uống nhiều nước." },
   { hanzi: "吃饭", pinyin: "chīfàn", meaning_vi: "Ăn cơm", pos: "Động từ", example_hanzi: "我们十二点吃饭。", example_pinyin: "Wǒmen shí'èr diǎn chīfàn.", example_vi: "12 giờ chúng ta ăn cơm." }
 ];
-let idx = 0, score = 0, quizLock = false, quizNextTimer = null;
+const words = loadSavedWords(defaultWords);
+      let idx = 0, score = 0, quizLock = false, quizNextTimer = null;
 let voiceEnabled = false, countdownTimer = null, countdownInterval = null, isCountingDown = false;
 let audioStream = null, audioCtx = null, analyser = null, volumeRaf = null, loudFrames = 0;
 
@@ -243,12 +258,12 @@ function addBulkWords() {
       added++;
     }
   }
-  if (added > 0) { ta.value = ""; renderCard(); renderList(); loadQuiz(); }
+  if (added > 0) { saveWords(); ta.value = ""; renderCard(); renderList(); loadQuiz(); }
 }
 function deleteWord(realIdx) {
   if (words.length <= 1) return;
   words.splice(realIdx, 1);
-  if (idx >= words.length) idx = 0;
+  if (idx >= words.length) idx = 0; saveWords();
   renderCard(); renderList(); loadQuiz();
 }
 function renderList() {
