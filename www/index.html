@@ -117,198 +117,201 @@
     </nav>
   </div>
 <script>
-const STORAGE_KEY = "akotuvung_words_v1";
-      function loadSavedWords(fallback) {
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-          }
-        } catch (e) {}
-        return fallback;
-      }
-      function saveWords() {
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(words)); } catch (e) {}
-      }
-      const defaultWords = [
-  { hanzi: "你好", pinyin: "nǐ hǎo", meaning_vi: "Xin chào", pos: "Động từ / Chào hỏi", example_hanzi: "你好！你身体好吗？", example_pinyin: "Nǐ hǎo! Nǐ shēntǐ hǎo ma?", example_vi: "Xin chào! Sức khỏe bạn tốt chứ?" },
-  { hanzi: "谢谢", pinyin: "xièxie", meaning_vi: "Cảm ơn", pos: "Động từ", example_hanzi: "谢谢你的帮助。", example_pinyin: "Xièxie nǐ de bāngzhù.", example_vi: "Cảm ơn sự giúp đỡ của bạn." },
-  { hanzi: "再见", pinyin: "zàijiàn", meaning_vi: "Tạm biệt", pos: "Động từ", example_hanzi: "老师再见，明天见！", example_pinyin: "Lǎoshī zàijiàn, míngtiān jiàn!", example_vi: "Tạm biệt thầy/cô, mai gặp lại!" },
-  { hanzi: "学习", pinyin: "xuéxí", meaning_vi: "Học tập", pos: "Động từ", example_hanzi: "我每天学习汉语。", example_pinyin: "Wǒ měitiān xuéxí Hànyǔ.", example_vi: "Mỗi ngày tôi đều học tiếng Trung." },
-  { hanzi: "喝水", pinyin: "hē shuǐ", meaning_vi: "Uống nước", pos: "Cụm động từ", example_hanzi: "天气热，多喝水。", example_pinyin: "Tiānqì rè, duō hē shuǐ.", example_vi: "Trời nóng, hãy uống nhiều nước." },
-  { hanzi: "吃饭", pinyin: "chīfàn", meaning_vi: "Ăn cơm", pos: "Động từ", example_hanzi: "我们十二点吃饭。", example_pinyin: "Wǒmen shí'èr diǎn chīfàn.", example_vi: "12 giờ chúng ta ăn cơm." }
-];
-const words = loadSavedWords(defaultWords);
-      let idx = 0, score = 0, quizLock = false, quizNextTimer = null;
-let voiceEnabled = false, countdownTimer = null, countdownInterval = null, isCountingDown = false;
-let audioStream = null, audioCtx = null, analyser = null, volumeRaf = null, loudFrames = 0;
+  const STORAGE_KEY = "akotuvung_words_v1";
+  const defaultWords = [
+    { hanzi: "你好", pinyin: "nǐ hǎo", meaning_vi: "Xin chào", pos: "Động từ / Chào hỏi", example_hanzi: "你好！你身体好吗？", example_pinyin: "Nǐ hǎo! Nǐ shēntǐ hǎo ma?", example_vi: "Xin chào! Sức khỏe bạn tốt chứ?" },
+    { hanzi: "谢谢", pinyin: "xièxie", meaning_vi: "Cảm ơn", pos: "Động từ", example_hanzi: "谢谢你的帮助。", example_pinyin: "Xièxie nǐ de bāngzhù.", example_vi: "Cảm ơn sự giúp đỡ của bạn." },
+    { hanzi: "再见", pinyin: "zàijiàn", meaning_vi: "Tạm biệt", pos: "Động từ", example_hanzi: "老师再见，明天见！", example_pinyin: "Lǎoshī zàijiàn, míngtiān jiàn!", example_vi: "Tạm biệt thầy/cô, mai gặp lại!" },
+    { hanzi: "学习", pinyin: "xuéxí", meaning_vi: "Học tập", pos: "Động từ", example_hanzi: "我每天学习汉语。", example_pinyin: "Wǒ měitiān xuéxí Hànyǔ.", example_vi: "Mỗi ngày tôi đều học tiếng Trung." },
+    { hanzi: "喝水", pinyin: "hē shuǐ", meaning_vi: "Uống nước", pos: "Cụm động từ", example_hanzi: "天气热，多喝水。", example_pinyin: "Tiānqì rè, duō hē shuǐ.", example_vi: "Trời nóng, hãy uống nhiều nước." },
+    { hanzi: "吃饭", pinyin: "chīfàn", meaning_vi: "Ăn cơm", pos: "Động từ", example_hanzi: "我们十二点吃饭。", example_pinyin: "Wǒmen shí'èr diǎn chīfàn.", example_vi: "12 giờ chúng ta ăn cơm." }
+  ];
 
-renderCard(); renderList(); loadQuiz();
-
-function speakCurrentWord() {
-  if (!words.length || !("speechSynthesis" in window)) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(words[idx].hanzi);
-  u.lang = "zh-CN";
-  window.speechSynthesis.speak(u);
-}
-function switchTab(btn) {
-  document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
-  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
-  btn.classList.add("active");
-  const t = btn.dataset.target;
-  document.getElementById(t).classList.add("active");
-  if (t !== "screen-study" && voiceEnabled) { stopMicListening(); clearCountdown(); }
-  else if (t === "screen-study" && voiceEnabled && !isCountingDown) { startMicListening(); }
-  if (t === "screen-quiz") loadQuiz();
-}
-function renderCard() {
-  if (!words.length) return;
-  clearCountdown();
-  idx = ((idx % words.length) + words.length) % words.length;
-  const w = words[idx];
-  document.getElementById("study-count").textContent = `Từ ${idx + 1} / ${words.length}`;
-  document.getElementById("study-pos").textContent = w.pos || "";
-  document.getElementById("study-hanzi").textContent = w.hanzi;
-  document.getElementById("study-pinyin").textContent = w.pinyin;
-  document.getElementById("study-meaning").textContent = w.meaning_vi;
-  document.getElementById("ex-hanzi").textContent = w.example_hanzi || "";
-  document.getElementById("ex-pinyin").textContent = w.example_pinyin || "";
-  document.getElementById("ex-vi").textContent = w.example_vi || "";
-  document.getElementById("study-example").classList.remove("show");
-  if (voiceEnabled && document.getElementById("screen-study").classList.contains("active")) startMicListening();
-}
-function prevCard() { if (words.length) { idx = (idx - 1 + words.length) % words.length; renderCard(); } }
-function nextCard() { if (words.length) { idx = (idx + 1) % words.length; renderCard(); } }
-function toggleExample() { document.getElementById("study-example").classList.toggle("show"); }
-async function toggleVoiceMode(enabled) {
-  voiceEnabled = enabled; clearCountdown();
-  if (!enabled) { stopMicListening(); setVoiceStatus("Tắt chế độ nghe tiếng qua màn.", false); return; }
-  await startMicListening();
-}
-async function startMicListening() {
-  stopMicListening(); loudFrames = 0;
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    setVoiceStatus("Thiết bị không hỗ trợ micro.", false);
-    document.getElementById("auto-voice-next").checked = false; voiceEnabled = false; return;
+  function loadWords() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (e) {}
+    return defaultWords.map(w => ({ ...w }));
   }
-  try {
-    setVoiceStatus("Đang bật micro...", false);
-    audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    const AC = window.AudioContext || window.webkitAudioContext;
-    audioCtx = new AC();
-    const src = audioCtx.createMediaStreamSource(audioStream);
-    analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
-    src.connect(analyser);
-    const arr = new Uint8Array(analyser.frequencyBinCount);
-    setVoiceStatus("Đang nghe... Hãy đọc to từ này.", true);
-    const loop = () => {
-      if (!voiceEnabled || isCountingDown || !analyser) return;
-      analyser.getByteTimeDomainData(arr);
-      let s = 0;
-      for (let i = 0; i < arr.length; i++) { const v = (arr[i] - 128) / 128; s += v * v; }
-      if (Math.sqrt(s / arr.length) > 0.045) {
-        loudFrames++;
-        if (loudFrames >= 4) { stopMicListening(); startCountdown(2); return; }
-      } else { loudFrames = Math.max(0, loudFrames - 1); }
+
+  function saveWords() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(words)); } catch (e) {}
+  }
+
+  const words = loadWords();
+  let idx = 0, score = 0, quizLock = false, quizNextTimer = null;
+  let voiceEnabled = false, countdownTimer = null, countdownInterval = null, isCountingDown = false;
+  let audioStream = null, audioCtx = null, analyser = null, volumeRaf = null, loudFrames = 0;
+
+  renderCard(); renderList(); loadQuiz();
+
+  function speakCurrentWord() {
+    if (!words.length || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(words[idx].hanzi);
+    u.lang = "zh-CN";
+    window.speechSynthesis.speak(u);
+  }
+  function switchTab(btn) {
+    document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+    btn.classList.add("active");
+    const t = btn.dataset.target;
+    document.getElementById(t).classList.add("active");
+    if (t !== "screen-study" && voiceEnabled) { stopMicListening(); clearCountdown(); }
+    else if (t === "screen-study" && voiceEnabled && !isCountingDown) { startMicListening(); }
+    if (t === "screen-quiz") loadQuiz();
+  }
+  function renderCard() {
+    if (!words.length) return;
+    clearCountdown();
+    idx = ((idx % words.length) + words.length) % words.length;
+    const w = words[idx];
+    document.getElementById("study-count").textContent = `Từ ${idx + 1} / ${words.length}`;
+    document.getElementById("study-pos").textContent = w.pos || "";
+    document.getElementById("study-hanzi").textContent = w.hanzi;
+    document.getElementById("study-pinyin").textContent = w.pinyin;
+    document.getElementById("study-meaning").textContent = w.meaning_vi;
+    document.getElementById("ex-hanzi").textContent = w.example_hanzi || "";
+    document.getElementById("ex-pinyin").textContent = w.example_pinyin || "";
+    document.getElementById("ex-vi").textContent = w.example_vi || "";
+    document.getElementById("study-example").classList.remove("show");
+    if (voiceEnabled && document.getElementById("screen-study").classList.contains("active")) startMicListening();
+  }
+  function prevCard() { if (words.length) { idx = (idx - 1 + words.length) % words.length; renderCard(); } }
+  function nextCard() { if (words.length) { idx = (idx + 1) % words.length; renderCard(); } }
+  function toggleExample() { document.getElementById("study-example").classList.toggle("show"); }
+  async function toggleVoiceMode(enabled) {
+    voiceEnabled = enabled; clearCountdown();
+    if (!enabled) { stopMicListening(); setVoiceStatus("Tắt chế độ nghe tiếng qua màn.", false); return; }
+    await startMicListening();
+  }
+  async function startMicListening() {
+    stopMicListening(); loudFrames = 0;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setVoiceStatus("Thiết bị không hỗ trợ micro.", false);
+      document.getElementById("auto-voice-next").checked = false; voiceEnabled = false; return;
+    }
+    try {
+      setVoiceStatus("Đang bật micro...", false);
+      audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
+      const src = audioCtx.createMediaStreamSource(audioStream);
+      analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
+      src.connect(analyser);
+      const arr = new Uint8Array(analyser.frequencyBinCount);
+      setVoiceStatus("Đang nghe... Hãy đọc to từ này.", true);
+      const loop = () => {
+        if (!voiceEnabled || isCountingDown || !analyser) return;
+        analyser.getByteTimeDomainData(arr);
+        let s = 0;
+        for (let i = 0; i < arr.length; i++) { const v = (arr[i] - 128) / 128; s += v * v; }
+        if (Math.sqrt(s / arr.length) > 0.045) {
+          loudFrames++;
+          if (loudFrames >= 4) { stopMicListening(); startCountdown(2); return; }
+        } else { loudFrames = Math.max(0, loudFrames - 1); }
+        volumeRaf = requestAnimationFrame(loop);
+      };
       volumeRaf = requestAnimationFrame(loop);
-    };
-    volumeRaf = requestAnimationFrame(loop);
-  } catch (e) {
-    setVoiceStatus("Chưa được cấp quyền micro hoặc micro bận.", false);
-    document.getElementById("auto-voice-next").checked = false; voiceEnabled = false;
-  }
-}
-function stopMicListening() {
-  if (volumeRaf) { cancelAnimationFrame(volumeRaf); volumeRaf = null; }
-  if (audioStream) { audioStream.getTracks().forEach(t => t.stop()); audioStream = null; }
-  if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; analyser = null; }
-}
-function startCountdown(sec) {
-  clearCountdown(); isCountingDown = true; let rem = sec;
-  document.getElementById("btn-cancel-cd").classList.add("show");
-  setVoiceStatus(`Đã nghe có tiếng! Tự qua màn sau ${rem}s...`, true);
-  countdownInterval = setInterval(() => { rem--; if (rem > 0) setVoiceStatus(`Đã nghe có tiếng! Tự qua màn sau ${rem}s...`, true); }, 1000);
-  countdownTimer = setTimeout(() => { clearCountdown(); nextCard(); }, sec * 1000);
-}
-function cancelCountdown() {
-  clearCountdown();
-  if (voiceEnabled && document.getElementById("screen-study").classList.contains("active")) startMicListening();
-  else setVoiceStatus("Đã hủy đếm ngược 2s.", false);
-}
-function clearCountdown() {
-  isCountingDown = false;
-  if (countdownTimer) { clearTimeout(countdownTimer); countdownTimer = null; }
-  if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; }
-  document.getElementById("btn-cancel-cd").classList.remove("show");
-}
-function setVoiceStatus(text, active) {
-  const el = document.getElementById("voice-status");
-  el.textContent = text; el.classList.toggle("active", Boolean(active));
-}
-function addBulkWords() {
-  const ta = document.getElementById("bulk-words-input");
-  const lines = (ta.value || "").split("\n").map(s => s.trim()).filter(Boolean);
-  let added = 0;
-  for (const line of lines) {
-    const p = line.split("|").map(s => s.trim());
-    if (p[0] && p[2]) {
-      words.push({ hanzi: p[0], pinyin: p[1] || "", meaning_vi: p[2], pos: "Từ mới", example_hanzi: p[3] || "", example_pinyin: p[4] || "", example_vi: p[5] || "" });
-      added++;
+    } catch (e) {
+      setVoiceStatus("Chưa được cấp quyền micro hoặc micro bận.", false);
+      document.getElementById("auto-voice-next").checked = false; voiceEnabled = false;
     }
   }
-  if (added > 0) { saveWords(); ta.value = ""; renderCard(); renderList(); loadQuiz(); }
-}
-function deleteWord(realIdx) {
-  if (words.length <= 1) return;
-  words.splice(realIdx, 1);
-  if (idx >= words.length) idx = 0; saveWords();
-  renderCard(); renderList(); loadQuiz();
-}
-function renderList() {
-  const q = (document.getElementById("search").value || "").trim().toLowerCase();
-  const box = document.getElementById("word-list");
-  const filtered = words.filter(w =>
-    (w.hanzi || "").toLowerCase().includes(q) ||
-    (w.pinyin || "").toLowerCase().includes(q) ||
-    (w.meaning_vi || "").toLowerCase().includes(q)
-  );
-  const canDelete = words.length > 1;
-  box.innerHTML = filtered.map(w => {
-    const realIdx = words.indexOf(w);
-    return `<div class="word-item"><div class="word-main" onclick="openWordInStudy(${realIdx})"><div class="word-hz">${w.hanzi}</div><div class="word-sub">${w.pinyin} · ${w.pos || ""}</div></div><div class="word-vi">${w.meaning_vi}</div><button class="btn-del" ${canDelete ? "" : "disabled"} onclick="deleteWord(${realIdx})">Xóa</button></div>`;
-  }).join("") || '<div class="word-sub">Không tìm thấy từ phù hợp.</div>';
-}
-function openWordInStudy(realIdx) {
-  idx = realIdx; renderCard();
-  switchTab(document.querySelector('.nav-btn[data-target="screen-study"]'));
-}
-function loadQuiz() {
-  if (quizNextTimer) { clearTimeout(quizNextTimer); quizNextTimer = null; }
-  quizLock = false;
-  if (!words.length) return;
-  const target = words[Math.floor(Math.random() * words.length)];
-  const others = words.filter(w => w !== target).sort(() => Math.random() - 0.5).slice(0, Math.min(3, words.length - 1));
-  const options = [target, ...others].sort(() => Math.random() - 0.5);
-  document.getElementById("quiz-hanzi").textContent = target.hanzi;
-  document.getElementById("quiz-pinyin").textContent = target.pinyin;
-  const optBox = document.getElementById("quiz-options");
-  optBox.innerHTML = "";
-  options.forEach(opt => {
-    const b = document.createElement("button");
-    b.className = "quiz-opt"; b.textContent = opt.meaning_vi;
-    b.onclick = () => {
-      if (quizLock) return;
-      if (opt === target) {
-        quizLock = true; b.classList.add("ok"); score += 10;
-        document.getElementById("quiz-score").textContent = `Điểm: ${score}`;
-        quizNextTimer = setTimeout(() => loadQuiz(), 250);
-      } else { b.classList.add("err"); }
-    };
-    optBox.appendChild(b);
-  });
-}
+  function stopMicListening() {
+    if (volumeRaf) { cancelAnimationFrame(volumeRaf); volumeRaf = null; }
+    if (audioStream) { audioStream.getTracks().forEach(t => t.stop()); audioStream = null; }
+    if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; analyser = null; }
+  }
+  function startCountdown(sec) {
+    clearCountdown(); isCountingDown = true; let rem = sec;
+    document.getElementById("btn-cancel-cd").classList.add("show");
+    setVoiceStatus(`Đã nghe có tiếng! Tự qua màn sau ${rem}s...`, true);
+    countdownInterval = setInterval(() => { rem--; if (rem > 0) setVoiceStatus(`Đã nghe có tiếng! Tự qua màn sau ${rem}s...`, true); }, 1000);
+    countdownTimer = setTimeout(() => { clearCountdown(); nextCard(); }, sec * 1000);
+  }
+  function cancelCountdown() {
+    clearCountdown();
+    if (voiceEnabled && document.getElementById("screen-study").classList.contains("active")) startMicListening();
+    else setVoiceStatus("Đã hủy đếm ngược 2s.", false);
+  }
+  function clearCountdown() {
+    isCountingDown = false;
+    if (countdownTimer) { clearTimeout(countdownTimer); countdownTimer = null; }
+    if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; }
+    document.getElementById("btn-cancel-cd").classList.remove("show");
+  }
+  function setVoiceStatus(text, active) {
+    const el = document.getElementById("voice-status");
+    el.textContent = text; el.classList.toggle("active", Boolean(active));
+  }
+  function addBulkWords() {
+    const ta = document.getElementById("bulk-words-input");
+    const lines = (ta.value || "").split("\n").map(s => s.trim()).filter(Boolean);
+    let added = 0;
+    for (const line of lines) {
+      const p = line.split("|").map(s => s.trim());
+      if (p[0] && p[2]) {
+        words.push({ hanzi: p[0], pinyin: p[1] || "", meaning_vi: p[2], pos: "Từ mới", example_hanzi: p[3] || "", example_pinyin: p[4] || "", example_vi: p[5] || "" });
+        added++;
+      }
+    }
+    if (added > 0) { saveWords(); ta.value = ""; renderCard(); renderList(); loadQuiz(); }
+  }
+  function deleteWord(realIdx) {
+    if (words.length <= 1) return;
+    words.splice(realIdx, 1);
+    if (idx >= words.length) idx = 0;
+    saveWords(); renderCard(); renderList(); loadQuiz();
+  }
+  function renderList() {
+    const q = (document.getElementById("search").value || "").trim().toLowerCase();
+    const box = document.getElementById("word-list");
+    const filtered = words.filter(w =>
+      (w.hanzi || "").toLowerCase().includes(q) ||
+      (w.pinyin || "").toLowerCase().includes(q) ||
+      (w.meaning_vi || "").toLowerCase().includes(q)
+    );
+    const canDelete = words.length > 1;
+    box.innerHTML = filtered.map(w => {
+      const realIdx = words.indexOf(w);
+      return `<div class="word-item"><div class="word-main" onclick="openWordInStudy(${realIdx})"><div class="word-hz">${w.hanzi}</div><div class="word-sub">${w.pinyin} · ${w.pos || ""}</div></div><div class="word-vi">${w.meaning_vi}</div><button class="btn-del" ${canDelete ? "" : "disabled"} onclick="deleteWord(${realIdx})">Xóa</button></div>`;
+    }).join("") || '<div class="word-sub">Không tìm thấy từ phù hợp.</div>';
+  }
+  function openWordInStudy(realIdx) {
+    idx = realIdx; renderCard();
+    switchTab(document.querySelector('.nav-btn[data-target="screen-study"]'));
+  }
+  function loadQuiz() {
+    if (quizNextTimer) { clearTimeout(quizNextTimer); quizNextTimer = null; }
+    quizLock = false;
+    if (!words.length) return;
+    const target = words[Math.floor(Math.random() * words.length)];
+    const others = words.filter(w => w !== target).sort(() => Math.random() - 0.5).slice(0, Math.min(3, words.length - 1));
+    const options = [target, ...others].sort(() => Math.random() - 0.5);
+    document.getElementById("quiz-hanzi").textContent = target.hanzi;
+    document.getElementById("quiz-pinyin").textContent = target.pinyin;
+    const optBox = document.getElementById("quiz-options");
+    optBox.innerHTML = "";
+    options.forEach(opt => {
+      const b = document.createElement("button");
+      b.className = "quiz-opt"; b.textContent = opt.meaning_vi;
+      b.onclick = () => {
+        if (quizLock) return;
+        if (opt === target) {
+          quizLock = true; b.classList.add("ok"); score += 10;
+          document.getElementById("quiz-score").textContent = `Điểm: ${score}`;
+          quizNextTimer = setTimeout(() => loadQuiz(), 250);
+        } else { b.classList.add("err"); }
+      };
+      optBox.appendChild(b);
+    });
+  }
 </script>
 </body>
 </html>
